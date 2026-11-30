@@ -1,0 +1,192 @@
+{
+  "nombre_app": "DATASA",
+  "titulo_app": "DATASA — Estimación de TVN y Priorización de Descarga (120 TON/H por EP)",
+  "modalidad": "regresion",
+  "objetivo": "TVN Des",
+  "umbral_tvn_mg": 30.0,
+  "velocidad_descarga_tph_por_ep": 120.0,
+  "max_eps_paralelo": 3,
+  "intervalo_80_margen_abs": 1.407,
+  "regla_frio": "Solo Frio == 'RC' es con frio (1); todo lo demas (incluidos vacios y TERCERO) es sin frio (0).",
+  "campos": [
+    {
+      "columna": "TVN Arrib",
+      "etiqueta": "TVN al arribo (mg N/100 g)",
+      "tipo": "numero",
+      "min": 2.0,
+      "max": 65.0,
+      "valor": 21.5
+    },
+    {
+      "columna": "TDC A",
+      "etiqueta": "TDC al arribo (°C)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 35.0,
+      "valor": 11.0
+    },
+    {
+      "columna": "TDC pond Calas",
+      "etiqueta": "TDC ponderado calas (°C)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 45.0,
+      "valor": 12.0
+    },
+    {
+      "columna": "Tvn/Tdc A",
+      "etiqueta": "Ratio TVN/TDC arribo",
+      "tipo": "numero",
+      "min": 0.1,
+      "max": 15.0,
+      "valor": 1.9
+    },
+    {
+      "columna": "TM",
+      "etiqueta": "Toneladas de descarga (TM)",
+      "tipo": "numero",
+      "min": 1.0,
+      "max": 1000.0,
+      "valor": 220.0
+    },
+    {
+      "columna": "Decl",
+      "etiqueta": "Declarado (TM)",
+      "tipo": "numero",
+      "min": 1.0,
+      "max": 1000.0,
+      "valor": 220.0
+    },
+    {
+      "columna": "uso_bod_pct",
+      "etiqueta": "% Uso de bodega",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 150.0,
+      "valor": 70.0
+    },
+    {
+      "columna": "hora_arrib_h",
+      "etiqueta": "Hora de arribo (0-24 h)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 24.0,
+      "valor": 8.0
+    },
+    {
+      "columna": "mes_arrib",
+      "etiqueta": "Mes de arribo (1-12)",
+      "tipo": "numero",
+      "min": 1.0,
+      "max": 12.0,
+      "valor": 5.0
+    },
+    {
+      "columna": "dia_sem_arrib",
+      "etiqueta": "Día de semana arribo (0=Lun..6=Dom)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 6.0,
+      "valor": 2.0
+    },
+    {
+      "columna": "Esp",
+      "etiqueta": "Esp",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 35.0,
+      "valor": 3.0
+    },
+    {
+      "columna": "Calas",
+      "etiqueta": "Número de calas",
+      "tipo": "numero",
+      "min": 1.0,
+      "max": 45.0,
+      "valor": 2.0
+    },
+    {
+      "columna": "<12 %",
+      "etiqueta": "Camaroncillo <12% (%)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 100.0,
+      "valor": 20.0
+    },
+    {
+      "columna": "Munid%",
+      "etiqueta": "Munida (%)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 100.0,
+      "valor": 1.0
+    },
+    {
+      "columna": "Peso (gr)",
+      "etiqueta": "Peso promedio (gr)",
+      "tipo": "numero",
+      "min": 1.0,
+      "max": 35.0,
+      "valor": 12.2
+    },
+    {
+      "columna": "Talla (cm)",
+      "etiqueta": "Talla promedio (cm)",
+      "tipo": "numero",
+      "min": 7.0,
+      "max": 18.0,
+      "valor": 12.2
+    },
+    {
+      "columna": "es_con_frio",
+      "etiqueta": "Condición frío (1=solo RC, 0=sin frío)",
+      "tipo": "numero",
+      "min": 0.0,
+      "max": 1.0,
+      "valor": 0.0
+    },
+    {
+      "columna": "PLANTA",
+      "etiqueta": "Planta",
+      "tipo": "categoria",
+      "opciones": [
+        "Callao",
+        "Chimbote",
+        "Malabrigo",
+        "P. Sur",
+        "Pacifico Centro",
+        "Samanco",
+        "Supe",
+        "Vegueta"
+      ],
+      "valor": "Chimbote"
+    },
+    {
+      "columna": "Flota",
+      "etiqueta": "Tipo de flota",
+      "tipo": "categoria",
+      "opciones": [
+        "PROPIO C/FRIO",
+        "PROPIO S/FRIO",
+        "TERCERO"
+      ],
+      "valor": "TERCERO"
+    },
+    {
+      "columna": "Frio",
+      "etiqueta": "Código Frío (solo RC = con frío)",
+      "tipo": "categoria",
+      "opciones": [
+        "CA",
+        "CH",
+        "GF",
+        "IN",
+        "RC",
+        "SE",
+        "SF",
+        "SIN_DATO"
+      ],
+      "valor": "SIN_DATO"
+    }
+  ]
+}
