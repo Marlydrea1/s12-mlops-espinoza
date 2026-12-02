@@ -1,100 +1,74 @@
 {
   "nombre_app": "DATASA",
-  "titulo_app": "DATASA — Estimación de TVN y Priorización de Descarga (120 TON/H por EP)",
+  "titulo_app": "DATASA — Estimación de TVN y priorización de descarga",
   "modalidad": "regresion",
   "objetivo": "TVN Des",
+  "modelo_registrado": "DATASA_TVN_Modelo v1 (champion: HistGBR_Capacidad)",
   "umbral_tvn_mg": 30.0,
+  "margen_atencion_mg": 4.0,
   "velocidad_descarga_tph_por_ep": 120.0,
   "max_eps_paralelo": 3,
-  "intervalo_80_margen_abs": 1.407,
-  "regla_frio": "Solo Frio == 'RC' es con frio (1); todo lo demas (incluidos vacios y TERCERO) es sin frio (0).",
+  "max_eps_cola": 20,
+  "diferencial_super_prime_usd_tm": 100.0,
+  "tasa_deterioro_mg_h": 0.68,
+  "residuo_inferior": -3.613,
+  "residuo_superior": 3.497,
+  "regla_frio": "Solo Frio == 'RC' es con frío (1); cualquier otro código o vacío (SIN_DATO) es sin frío (0).",
   "campos": [
     {
       "columna": "TVN Arrib",
       "etiqueta": "TVN al arribo (mg N/100 g)",
       "tipo": "numero",
-      "min": 2.0,
-      "max": 65.0,
-      "valor": 21.5
+      "min": 2.8,
+      "max": 58.32,
+      "valor": 21.2
     },
     {
       "columna": "TDC A",
-      "etiqueta": "TDC al arribo (°C)",
+      "etiqueta": "Horas desde la captura al arribo (h)",
       "tipo": "numero",
-      "min": 0.0,
-      "max": 35.0,
-      "valor": 11.0
+      "min": 0.5,
+      "max": 44.9,
+      "valor": 8.2
     },
     {
       "columna": "TDC pond Calas",
-      "etiqueta": "TDC ponderado calas (°C)",
+      "etiqueta": "Horas desde la captura, ponderado por calas (h)",
       "tipo": "numero",
-      "min": 0.0,
-      "max": 45.0,
-      "valor": 12.0
-    },
-    {
-      "columna": "Tvn/Tdc A",
-      "etiqueta": "Ratio TVN/TDC arribo",
-      "tipo": "numero",
-      "min": 0.1,
-      "max": 15.0,
-      "valor": 1.9
-    },
-    {
-      "columna": "TM",
-      "etiqueta": "Toneladas de descarga (TM)",
-      "tipo": "numero",
-      "min": 1.0,
-      "max": 1000.0,
-      "valor": 220.0
+      "min": 1.04,
+      "max": 87.51,
+      "valor": 11.44
     },
     {
       "columna": "Decl",
-      "etiqueta": "Declarado (TM)",
+      "etiqueta": "Toneladas declaradas (TM)",
       "tipo": "numero",
-      "min": 1.0,
-      "max": 1000.0,
-      "valor": 220.0
-    },
-    {
-      "columna": "uso_bod_pct",
-      "etiqueta": "% Uso de bodega",
-      "tipo": "numero",
-      "min": 0.0,
-      "max": 150.0,
-      "valor": 70.0
+      "min": 5.0,
+      "max": 700.0,
+      "valor": 90.0
     },
     {
       "columna": "hora_arrib_h",
       "etiqueta": "Hora de arribo (0-24 h)",
       "tipo": "numero",
       "min": 0.0,
-      "max": 24.0,
-      "valor": 8.0
-    },
-    {
-      "columna": "mes_arrib",
-      "etiqueta": "Mes de arribo (1-12)",
-      "tipo": "numero",
-      "min": 1.0,
-      "max": 12.0,
-      "valor": 5.0
+      "max": 23.98,
+      "valor": 16.07
     },
     {
       "columna": "dia_sem_arrib",
-      "etiqueta": "Día de semana arribo (0=Lun..6=Dom)",
+      "etiqueta": "Día de semana de arribo (0=Lun..6=Dom)",
       "tipo": "numero",
       "min": 0.0,
       "max": 6.0,
-      "valor": 2.0
+      "valor": 3.0
     },
     {
       "columna": "Esp",
-      "etiqueta": "Esp",
+      "etiqueta": "Horas de espera hasta la descarga (h)",
       "tipo": "numero",
       "min": 0.0,
-      "max": 35.0,
+      "max": 25.7,
       "valor": 3.0
     },
     {
@@ -102,48 +76,40 @@
       "etiqueta": "Número de calas",
       "tipo": "numero",
       "min": 1.0,
-      "max": 45.0,
+      "max": 24.0,
       "valor": 2.0
     },
     {
       "columna": "<12 %",
-      "etiqueta": "Camaroncillo <12% (%)",
+      "etiqueta": "Juveniles < 12 cm (%)",
       "tipo": "numero",
       "min": 0.0,
       "max": 100.0,
-      "valor": 20.0
+      "valor": 39.6
     },
     {
       "columna": "Munid%",
       "etiqueta": "Munida (%)",
       "tipo": "numero",
       "min": 0.0,
-      "max": 100.0,
-      "valor": 1.0
+      "max": 95.9,
+      "valor": 0.9
     },
     {
       "columna": "Peso (gr)",
-      "etiqueta": "Peso promedio (gr)",
+      "etiqueta": "Peso promedio (g)",
       "tipo": "numero",
-      "min": 1.0,
-      "max": 35.0,
-      "valor": 12.2
+      "min": 5.0,
+      "max": 31.02,
+      "valor": 11.5
     },
     {
       "columna": "Talla (cm)",
       "etiqueta": "Talla promedio (cm)",
       "tipo": "numero",
-      "min": 7.0,
-      "max": 18.0,
-      "valor": 12.2
-    },
-    {
-      "columna": "es_con_frio",
-      "etiqueta": "Condición frío (1=solo RC, 0=sin frío)",
-      "tipo": "numero",
-      "min": 0.0,
-      "max": 1.0,
-      "valor": 0.0
+      "min": 9.19,
+      "max": 15.53,
+      "valor": 11.99
     },
     {
       "columna": "PLANTA",
@@ -174,7 +140,7 @@
     },
     {
       "columna": "Frio",
-      "etiqueta": "Código Frío (solo RC = con frío)",
+      "etiqueta": "Código de frío (solo RC = con frío)",
       "tipo": "categoria",
       "opciones": [
         "CA",
