@@ -5,9 +5,6 @@ import numpy as np
 import pandas as pd
 import gradio as gr
 
-# ==============================================================================
-# 1. CONFIGURACIÓN GENERAL Y REGLAS OPERATIVAS DE DATASA
-# ==============================================================================
 CONFIG_PATH = "config_app.json"
 MODEL_DIR = "modelo"
 LOG_CSV = "inferencias.csv"
@@ -48,15 +45,11 @@ MARGEN_IC80 = float(CFG.get("intervalo_80_margen_abs", 2.8))
 
 
 def es_con_frio_regla(frio_val) -> int:
-    """Únicamente Frio == 'RC' es con frío (1); todo lo demás es sin frío (0)."""
     if frio_val is None or (isinstance(frio_val, float) and np.isnan(frio_val)):
         return 0
     return 1 if str(frio_val).strip().upper() == "RC" else 0
 
 
-# ==============================================================================
-# 2. CARGA DE MODELO (MLflow / pickle) CON RESPALDO FÍSICO-OPERATIVO
-# ==============================================================================
 FEATURE_COLS = [
     "TVN Arrib", "TDC A", "TDC pond Calas", "Tvn/Tdc A",
     "TM", "Decl", "uso_bod_pct", "hora_arrib_h", "mes_arrib", "dia_sem_arrib",
@@ -173,15 +166,12 @@ def proyectar_tvbn_con_espera(
     if horas_espera <= 0:
         return round(float(tvn_base), 2)
     freno_frio = 0.30 if es_con_frio == 1 else 1.0
-    factor_termico = max(0.5, 1.0 + 0.05 * (tdc_a - 11.0))
+    factor_tdc = max(0.5, 1.0 + 0.05 * (tdc_a - 11.0))
     factor_talla = 1.0 + max(0.0, (12.0 - talla_cm) * 0.05) + 0.004 * max(0.0, cam_12 - 15.0)
-    tasa_hora = 0.65 * freno_frio * factor_termico * factor_talla
+    tasa_hora = 0.65 * freno_frio * factor_tdc * factor_talla
     return round(float(tvn_base + tasa_hora * horas_espera), 2)
 
 
-# ==============================================================================
-# 3. EVALUACIÓN INDIVIDUAL
-# ==============================================================================
 def evaluar_individual(
     ep_nombre, tvn_arrib, tdc_a, tdc_pond_calas, tm, decl, uso_bod_pct,
     hora_arrib_h, mes_arrib, dia_sem_arrib, esp, calas, camaroncillo_12,
@@ -230,40 +220,31 @@ def evaluar_individual(
         estado_alerta=estado,
     )
 
-    tarjeta_html = f"""
-    <div style="border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#ffffff; margin-top:8px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <div>
-          <span style="font-size:1.15rem; font-weight:700; color:#0f172a;">{ep_nombre}</span>
-          <span style="color:#475569; margin-left:8px;">{planta} · {flota} · <b>{etiqueta_frio}</b></span>
-        </div>
-        <span style="background:{bg_badge}; color:{color_badge}; font-weight:700; padding:4px 12px; border-radius:999px; font-size:0.85rem;">
-          {estado}
-        </span>
-      </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:14px;">
-        <div style="background:#f8fafc; padding:10px 12px; border-radius:8px;">
-          <div style="font-size:0.8rem; color:#64748b;">TVBN estimado a descarga</div>
-          <div style="font-size:1.3rem; font-weight:700; color:#0f172a;">{tvn_final:.2f} <span style="font-size:0.85rem; font-weight:500;">mg N/100 g</span></div>
-          <div style="font-size:0.78rem; color:#64748b;">IC ~80%: {ic_inf:.2f} – {ic_sup:.2f} | Umbral: {UMBRAL_TVN_MG:.1f}</div>
-        </div>
-        <div style="background:#f8fafc; padding:10px 12px; border-radius:8px;">
-          <div style="font-size:0.8rem; color:#64748b;">Duración descarga (@ {VEL_TPH_POR_EP:.0f} TON/H)</div>
-          <div style="font-size:1.3rem; font-weight:700; color:#0f172a;">{horas_descarga:.2f} h</div>
-          <div style="font-size:0.78rem; color:#64748b;">Carga declarada: {float(tm):.1f} TM</div>
-        </div>
-      </div>
-      <div style="margin-top:12px; padding:10px 12px; background:{bg_badge}; color:{color_badge}; border-radius:8px; font-weight:600;">
-        {recomendacion}
-      </div>
-    </div>
-    """
+    tarjeta_html = (
+        f'<div style="border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#ffffff; margin-top:8px;">'
+        f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
+        f'<div><span style="font-size:1.15rem; font-weight:700; color:#0f172a;">{ep_nombre}</span>'
+        f'<span style="color:#475569; margin-left:8px;">{planta} · {flota} · <b>{etiqueta_frio}</b></span></div>'
+        f'<span style="background:{bg_badge}; color:{color_badge}; font-weight:700; padding:4px 12px; border-radius:999px; font-size:0.85rem;">{estado}</span>'
+        f'</div>'
+        f'<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-top:14px;">'
+        f'<div style="background:#f8fafc; padding:10px 12px; border-radius:8px;">'
+        f'<div style="font-size:0.8rem; color:#64748b;">TVBN estimado a descarga</div>'
+        f'<div style="font-size:1.3rem; font-weight:700; color:#0f172a;">{tvn_final:.2f} <span style="font-size:0.85rem; font-weight:500;">mg N/100 g</span></div>'
+        f'<div style="font-size:0.78rem; color:#64748b;">IC ~80%: {ic_inf:.2f} – {ic_sup:.2f} | Umbral: {UMBRAL_TVN_MG:.1f}</div>'
+        f'</div>'
+        f'<div style="background:#f8fafc; padding:10px 12px; border-radius:8px;">'
+        f'<div style="font-size:0.8rem; color:#64748b;">Duración descarga (@ {VEL_TPH_POR_EP:.0f} TON/H)</div>'
+        f'<div style="font-size:1.3rem; font-weight:700; color:#0f172a;">{horas_descarga:.2f} h</div>'
+        f'<div style="font-size:0.78rem; color:#64748b;">Carga declarada: {float(tm):.1f} TM</div>'
+        f'</div>'
+        f'</div>'
+        f'<div style="margin-top:12px; padding:10px 12px; background:{bg_badge}; color:{color_badge}; border-radius:8px; font-weight:600;">{recomendacion}</div>'
+        f'</div>'
+    )
     return tarjeta_html, f"{tvn_final:.2f} mg N/100 g", f"{horas_descarga:.2f} h", estado
 
 
-# ==============================================================================
-# 4. OPTIMIZADOR DE COLA / BATCH (HASTA 20 EPs · 1 A 3 LÍNEAS @ 120 TON/H)
-# ==============================================================================
 COLA_INICIAL = [
     ["EP_ALFA", 24.5, 14.5, 260.0, 8.0, 11.2, 35.0, "SIN_DATO", "Chimbote", "TERCERO"],
     ["EP_BETA", 18.0, 9.5, 310.0, 8.5, 13.4, 8.0, "RC", "Chimbote", "PROPIA"],
@@ -288,7 +269,6 @@ def _normalizar_df_cola(tabla_cola) -> pd.DataFrame:
 
 
 def agregar_fila_ep(tabla_cola):
-    """Agrega una nueva embarcación editable hasta un máximo de 20 EPs."""
     df = _normalizar_df_cola(tabla_cola)
     n_actual = len(df)
     if n_actual >= MAX_COLA:
@@ -316,7 +296,6 @@ def restaurar_cola_ejemplo():
 
 
 def cargar_archivo_cola(archivo):
-    """Carga opcional de un CSV o Excel con hasta 20 EPs."""
     if archivo is None:
         df = pd.DataFrame(COLA_INICIAL, columns=COLA_HEADERS)
         return df, f"**{len(df)} / {MAX_COLA} EPs en cola.**"
@@ -420,66 +399,99 @@ def optimizar_cola(tabla_cola, num_eps: int):
     if df_orig.empty:
         return pd.DataFrame(), "<p>No hay embarcaciones en la cola para simular.</p>"
 
-    _, tvn_fifo, alertas_fifo = _simular_secuencia(df_orig, num_eps)
+    def _sanear_talla(val) -> float:
+        t = float(val or 12.0)
+        if t > 50.0:
+            t = t / 10.0
+        return max(5.0, min(35.0, t))
 
-    scores = []
-    for _, r in df_orig.iterrows():
-        tvn_a = float(r.get("TVN_Arrib") or 20.0)
-        tdc_a = float(r.get("TDC_A") or 12.0)
-        talla = float(r.get("Talla_cm") or 12.0)
-        cam_12 = float(r.get("Camaroncillo_pct") or 20.0)
-        es_frio = es_con_frio_regla(r.get("Frio", "SIN_DATO"))
-        riesgo = (
-            tvn_a
-            + 0.45 * max(0.0, tdc_a - 10.0)
-            + 0.60 * max(0.0, 12.0 - talla)
-            + 0.05 * max(0.0, cam_12 - 15.0)
-            + (0.0 if es_frio == 1 else 2.5)
-        )
-        scores.append(riesgo)
+    df_clean = df_orig.copy()
+    df_clean["Talla_cm"] = df_clean["Talla_cm"].apply(_sanear_talla)
 
-    df_opt = df_orig.assign(_riesgo=scores).sort_values(
-        by=["_riesgo", "Hora_Arrib_h"], ascending=[False, True]
-    ).drop(columns=["_riesgo"]).reset_index(drop=True)
+    _, tvn_fifo, alertas_fifo = _simular_secuencia(df_clean, num_eps)
 
+    disponibilidad_ep = [0.0] * num_eps
+    pendientes = df_clean.copy().reset_index(drop=True)
+    pendientes["_idx"] = pendientes.index
+    secuencia_opt_indices = []
+
+    while not pendientes.empty:
+        idx_linea = int(np.argmin(disponibilidad_ep))
+        t_libre = disponibilidad_ep[idx_linea]
+
+        disponibles = pendientes[pendientes["Hora_Arrib_h"].astype(float) <= t_libre]
+        if disponibles.empty:
+            proxima_llegada = float(pendientes["Hora_Arrib_h"].astype(float).min())
+            t_libre = max(t_libre, proxima_llegada)
+            disponibilidad_ep[idx_linea] = t_libre
+            disponibles = pendientes[pendientes["Hora_Arrib_h"].astype(float) <= t_libre]
+
+        puntajes = []
+        for _, r in disponibles.iterrows():
+            tvn_a = float(r.get("TVN_Arrib") or 20.0)
+            tdc_a = float(r.get("TDC_A") or 12.0)
+            tm = max(1.0, float(r.get("TM") or 200.0))
+            hora_a = float(r.get("Hora_Arrib_h") or 8.0)
+            talla = float(r.get("Talla_cm") or 12.0)
+            cam_12 = float(r.get("Camaroncillo_pct") or 20.0)
+            es_frio = es_con_frio_regla(r.get("Frio", "SIN_DATO"))
+
+            espera_actual = max(0.0, t_libre - hora_a)
+            freno_frio = 0.30 if es_frio == 1 else 1.0
+            factor_tdc = max(0.5, 1.0 + 0.05 * (tdc_a - 11.0))
+            factor_talla = 1.0 + max(0.0, (12.0 - talla) * 0.05) + 0.004 * max(0.0, cam_12 - 15.0)
+            tasa_hora = 0.65 * freno_frio * factor_tdc * factor_talla
+
+            tvn_proyectado = tvn_a + tasa_hora * espera_actual
+            cercania_umbral = 1.5 if tvn_proyectado <= UMBRAL_TVN_MG else 0.5
+            prioridad = (tasa_hora * (tm / 100.0)) * cercania_umbral + 0.15 * max(0.0, tvn_proyectado - 24.0)
+            puntajes.append((prioridad, -hora_a, int(r["_idx"])))
+
+        puntajes.sort(reverse=True)
+        elegido_idx = puntajes[0][2]
+        secuencia_opt_indices.append(elegido_idx)
+
+        fila_elegida = pendientes[pendientes["_idx"] == elegido_idx].iloc[0]
+        tm_elegida = max(1.0, float(fila_elegida.get("TM") or 200.0))
+        disponibilidad_ep[idx_linea] = t_libre + (tm_elegida / VEL_TPH_POR_EP)
+        pendientes = pendientes[pendientes["_idx"] != elegido_idx]
+
+    df_opt = df_clean.loc[secuencia_opt_indices].reset_index(drop=True)
     df_resultado, tvn_opt, alertas_opt = _simular_secuencia(df_opt, num_eps)
 
     registrar_inferencia(
-        modo=f"Batch_{num_eps}_EP",
-        detalle=f"N={len(df_orig)} EPs | FIFO TVN={tvn_fifo} (>30: {alertas_fifo}) -> Opt TVN={tvn_opt} (>30: {alertas_opt})",
+        modo=f"Batch_{num_eps}_EP_v2",
+        detalle=f"N={len(df_clean)} EPs | FIFO TVN={tvn_fifo} (>30: {alertas_fifo}) -> Opt v2 TVN={tvn_opt} (>30: {alertas_opt})",
         tvn_est=tvn_opt,
         estado_alerta="URGENTE" if alertas_opt > 0 else "NORMAL",
     )
 
-    ahorro_alertas = alertas_fifo - alertas_opt
-    color_opt = "#15803d" if alertas_opt == 0 else "#b45309"
-    bg_opt = "#dcfce7" if alertas_opt == 0 else "#fef3c7"
+    reduccion_alertas = alertas_fifo - alertas_opt
+    delta_tvn = tvn_opt - tvn_fifo
+    color_opt = "#15803d" if alertas_opt <= alertas_fifo and delta_tvn <= 0 else "#b45309"
+    bg_opt = "#dcfce7" if alertas_opt <= alertas_fifo and delta_tvn <= 0 else "#fef3c7"
 
-    resumen_html = f"""
-    <div style="border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#ffffff; margin:10px 0;">
-      <div style="font-weight:700; font-size:1.05rem; color:#0f172a; margin-bottom:10px;">
-        Resultado de simulación ({len(df_orig)} EPs · {num_eps} líneas en paralelo @ {VEL_TPH_POR_EP:.0f} TON/H)
-      </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
-        <div style="background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #94a3b8;">
-          <div style="font-size:0.8rem; color:#64748b;">Orden de llegada (FIFO)</div>
-          <div style="font-size:1.25rem; font-weight:700; color:#334155;">{tvn_fifo:.2f} mg N/100 g</div>
-          <div style="font-size:0.82rem; color:#475569;">EPs sobre 30 mg N/100 g: <b>{alertas_fifo}</b></div>
-        </div>
-        <div style="background:{bg_opt}; padding:12px; border-radius:8px; border-left:4px solid {color_opt};">
-          <div style="font-size:0.8rem; color:{color_opt}; font-weight:600;">Secuencia priorizada DATASA</div>
-          <div style="font-size:1.25rem; font-weight:700; color:#0f172a;">{tvn_opt:.2f} mg N/100 g</div>
-          <div style="font-size:0.82rem; color:#0f172a;">EPs sobre 30 mg N/100 g: <b>{alertas_opt}</b> (reducción: {ahorro_alertas:+d})</div>
-        </div>
-      </div>
-    </div>
-    """
+    resumen_html = (
+        f'<div style="border:1px solid #e2e8f0; border-radius:12px; padding:16px; background:#ffffff; margin:10px 0;">'
+        f'<div style="font-weight:700; font-size:1.05rem; color:#0f172a; margin-bottom:10px;">'
+        f'Resultado de simulación v2 ({len(df_clean)} EPs · {num_eps} líneas en paralelo @ {VEL_TPH_POR_EP:.0f} TON/H)</div>'
+        f'<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">'
+        f'<div style="background:#f8fafc; padding:12px; border-radius:8px; border-left:4px solid #94a3b8;">'
+        f'<div style="font-size:0.8rem; color:#64748b;">Orden de llegada (FIFO)</div>'
+        f'<div style="font-size:1.25rem; font-weight:700; color:#334155;">{tvn_fifo:.2f} mg N/100 g</div>'
+        f'<div style="font-size:0.82rem; color:#475569;">EPs sobre 30 mg N/100 g: <b>{alertas_fifo}</b></div>'
+        f'</div>'
+        f'<div style="background:{bg_opt}; padding:12px; border-radius:8px; border-left:4px solid {color_opt};">'
+        f'<div style="font-size:0.8rem; color:{color_opt}; font-weight:600;">Secuencia priorizada DATASA v2</div>'
+        f'<div style="font-size:1.25rem; font-weight:700; color:#0f172a;">{tvn_opt:.2f} mg N/100 g</div>'
+        f'<div style="font-size:0.82rem; color:#0f172a;">EPs sobre 30 mg N/100 g: <b>{alertas_opt}</b> (reducción: {reduccion_alertas:+d} · ΔTVBN: {delta_tvn:+.2f})</div>'
+        f'</div>'
+        f'</div>'
+        f'</div>'
+    )
     return df_resultado, resumen_html
 
 
-# ==============================================================================
-# 5. INTERFAZ GRADIO (UX MEJORADA · DATASA)
-# ==============================================================================
 CUSTOM_CSS = """
 .gradio-container { max-width: 1220px !important; margin: auto; }
 .header-banner {
@@ -505,22 +517,18 @@ CUSTOM_CSS = """
 """
 
 with gr.Blocks(title=CFG.get("titulo_app", "DATASA"), css=CUSTOM_CSS, theme=gr.themes.Soft()) as demo:
-    gr.HTML(f"""
-    <div class="header-banner">
-      <div style="font-size:1.5rem; font-weight:800; letter-spacing:-0.01em;">
-        {CFG.get("titulo_app", "DATASA — Estimación de TVBN y Priorización de Descarga")}
-      </div>
-      <div style="font-size:0.9rem; opacity:0.9; margin-top:4px;">
-        Soporte de decisión operativa en descarga de materia prima · Modelo: <code>{ESTADO_MODELO}</code>
-      </div>
-      <div class="kpi-strip">
-        <div class="kpi-pill"><b>Umbral TVBN:</b> {UMBRAL_TVN_MG:.1f} mg N/100 g</div>
-        <div class="kpi-pill"><b>Capacidad línea:</b> {VEL_TPH_POR_EP:.0f} TON/H (1 a {MAX_EPS} EPs)</div>
-        <div class="kpi-pill"><b>Cola máxima:</b> hasta {MAX_COLA} embarcaciones</div>
-        <div class="kpi-pill"><b>Regla frío:</b> solo <code>Frio == 'RC'</code> = 1</div>
-      </div>
-    </div>
-    """)
+    gr.HTML(
+        f'<div class="header-banner">'
+        f'<div style="font-size:1.5rem; font-weight:800; letter-spacing:-0.01em;">{CFG.get("titulo_app", "DATASA — Estimación de TVBN y Priorización de Descarga")}</div>'
+        f'<div style="font-size:0.9rem; opacity:0.9; margin-top:4px;">Soporte de decisión operativa en descarga de materia prima · Modelo: <code>{ESTADO_MODELO}</code></div>'
+        f'<div class="kpi-strip">'
+        f'<div class="kpi-pill"><b>Umbral TVBN:</b> {UMBRAL_TVN_MG:.1f} mg N/100 g</div>'
+        f'<div class="kpi-pill"><b>Capacidad línea:</b> {VEL_TPH_POR_EP:.0f} TON/H (1 a {MAX_EPS} EPs)</div>'
+        f'<div class="kpi-pill"><b>Cola máxima:</b> hasta {MAX_COLA} embarcaciones</div>'
+        f'<div class="kpi-pill"><b>Regla frío:</b> solo <code>Frio == \'RC\'</code> = 1</div>'
+        f'</div>'
+        f'</div>'
+    )
 
     with gr.Tab("1. Optimizador de Cola (1 a 3 líneas · hasta 20 EPs)"):
         with gr.Row():
@@ -577,8 +585,8 @@ with gr.Blocks(title=CFG.get("titulo_app", "DATASA"), css=CUSTOM_CSS, theme=gr.t
         gr.Markdown("#### Calidad al arribo y biometría de captura")
         with gr.Row():
             tvn_arrib = gr.Number(value=22.0, label="TVN al arribo (mg N/100 g)")
-            tdc_a = gr.Number(value=13.5, label="TDC al arribo (°C)")
-            tdc_pond_calas = gr.Number(value=14.0, label="TDC ponderado calas (°C)")
+            tdc_a = gr.Number(value=13.5, label="TDC al arribo (tiempo de captura)")
+            tdc_pond_calas = gr.Number(value=14.0, label="TDC ponderado calas (tiempo de captura)")
             talla_cm = gr.Number(value=11.5, label="Talla (cm)")
             peso_gr = gr.Number(value=11.5, label="Peso (gr)")
             camaroncillo_12 = gr.Number(value=25.0, label="Camaroncillo <12 %")
