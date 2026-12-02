@@ -1,0 +1,4 @@
+timestamp,modo,detalle,tvn_estimado_mg,umbral_mg,estado
+2026-11-30 03:23:08,Batch_2_EP,N=5 EPs | FIFO TVN=24.8 (>30: 1) -> Opt TVN=25.06 (>30: 0),25.06,30.0,NORMAL
+2026-11-30 03:26:53,Batch_2_EP,N=5 EPs | FIFO TVN=24.8 (>30: 1) -> Opt TVN=25.06 (>30: 0),25.06,30.0,NORMAL
+2026-11-30 03:27:37,Individual,EP=EP_PRUEBA_01 | Planta=Chicama | Flota=TERCERO | Frio=SIN_DATO (0) | TM=240,25.25,30.0,NORMAL
