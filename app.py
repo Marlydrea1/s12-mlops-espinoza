@@ -569,16 +569,18 @@ def importar_archivo(archivo):
 # 6. Interfaz
 # --------------------------------------------------------------------------------------
 def banner_html() -> str:
+    # color con !important en línea: el tema de Gradio fuerza el color del texto dentro de gr.HTML
+    blanco = "color:#ffffff !important;"
     if ERROR_MODELO:
-        estado = (f'<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fee2e2;color:#b91c1c;'
-                  f'font-weight:700;">El modelo no se cargó: la app no puede estimar. Causa: '
-                  f'{html.escape(ERROR_MODELO)}</div>')
+        estado = (f'<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fee2e2;'
+                  f'color:#b91c1c !important;font-weight:700;">El modelo no se cargó: la app no puede estimar. '
+                  f'Causa: {html.escape(ERROR_MODELO)}</div>')
     else:
-        estado = (f'<div style="margin-top:6px;font-size:.85rem;opacity:.9;">Modelo MLflow cargado desde '
+        estado = (f'<div style="margin-top:6px;font-size:.85rem;{blanco}">Modelo MLflow cargado desde '
                   f'modelo/ · uuid {html.escape(UUID_MODELO)} · intervalo 80 %: {html.escape(ORIGEN_IC)}</div>')
-    return (f'<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;padding:18px 22px;'
-            f'border-radius:14px;"><div style="font-size:1.4rem;font-weight:800;">{html.escape(TITULO)}</div>'
-            f'<div style="font-size:.9rem;opacity:.9;">Umbral {UMBRAL:.0f} mg N/100 g · {VEL_TPH:.0f} TM/h por '
+    return (f'<div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);{blanco}padding:18px 22px;'
+            f'border-radius:14px;"><div style="font-size:1.4rem;font-weight:800;{blanco}">{html.escape(TITULO)}</div>'
+            f'<div style="font-size:.9rem;{blanco}">Umbral {UMBRAL:.0f} mg N/100 g · {VEL_TPH:.0f} TM/h por '
             f'línea · 1 a {MAX_LINEAS} líneas · hasta {MAX_COLA} EPs</div>{estado}</div>')
 
 
@@ -610,7 +612,7 @@ with gr.Blocks(title=TITULO) as demo:
                 btn_estimar = gr.Button("Estimar TVN a la descarga", variant="primary")
             with gr.Column(scale=2):
                 salida_html = gr.HTML()
-                salida_tvn = gr.Number(label="TVN estimado (mg N/100 g)", interactive=False)
+                salida_tvn = gr.Number(value=None, label="TVN estimado (mg N/100 g)", interactive=False)
                 salida_ic = gr.Textbox(label="Intervalo 80 %", interactive=False)
                 salida_dec = gr.Textbox(label="Decisión", interactive=False)
 
