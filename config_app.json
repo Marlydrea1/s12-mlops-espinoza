@@ -3,7 +3,7 @@
   "titulo_app": "DATASA — Estimación de TVN y priorización de descarga",
   "modalidad": "regresion",
   "objetivo": "TVN Des",
-  "modelo_registrado": "DATASA_TVN_Modelo v1 (champion: HistGBR_Capacidad)",
+  "modelo_registrado": "DATASA_TVN_Modelo v2 (champion: HistGBR_Capacidad)",
   "umbral_tvn_mg": 30.0,
   "margen_atencion_mg": 4.0,
   "velocidad_descarga_tph_por_ep": 120.0,
@@ -11,9 +11,20 @@
   "max_eps_cola": 20,
   "diferencial_super_prime_usd_tm": 100.0,
   "tasa_deterioro_mg_h": 0.68,
-  "residuo_inferior": -3.613,
-  "residuo_superior": 3.497,
+  "residuo_inferior": -4.23,
+  "residuo_superior": 3.388,
+  "regresion": {
+    "residuo_inferior": -4.23,
+    "residuo_superior": 3.388,
+    "unidad": "mg N/100 g",
+    "decimales": 2,
+    "nivel_intervalo": "80 %"
+  },
   "regla_frio": "Solo Frio == 'RC' es con frío (1); cualquier otro código o vacío (SIN_DATO) es sin frío (0).",
+  "planta_por_defecto": "Chimbote",
+  "lineas_por_defecto": 3,
+  "espera_maxima_h": null,
+  "limite_optimizacion_s": 2.0,
   "campos": [
     {
       "columna": "TVN Arrib",

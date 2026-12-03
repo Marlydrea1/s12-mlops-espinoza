@@ -8,6 +8,7 @@ Principios (Guía de despliegue §6.2):
 - Las variables, rangos, categorías, umbral e intervalo se leen de config_app.json:
   si se reentrena, se reemplazan modelo/ y config_app.json y este archivo no cambia.
 - La espera se simula con la variable del modelo `Esp` (horas entre arribo e inicio de descarga).
+- El orden de descarga lo busca optimizador.py (el mismo que usa el backtest del notebook).
 - Cada consulta queda en inferencias.csv con todas sus variables de entrada (base del monitoreo).
 """
 import csv
@@ -21,6 +22,8 @@ import gradio as gr
 import numpy as np
 import pandas as pd
 
+import optimizador as opt
+
 RUTA_CONFIG = "config_app.json"
 RUTA_LOG = "inferencias.csv"
 
@@ -30,6 +33,7 @@ COL_HORA = "hora_arrib_h"       # hora de arribo (0-24)
 COL_FRIO = "Frio"               # código de frío; solo "RC" = con frío
 COL_ES_FRIO = "es_con_frio"     # derivada de Frio (si el modelo aún la usa)
 COL_DIA = "dia_sem_arrib"       # día de la semana (0=Lun..6=Dom)
+COL_PLANTA = "PLANTA"           # en la cola se elige una sola vez (una cola = una planta)
 COL_TM = "TM"                   # tonelaje descargado (posterior al arribo): en la cola se iguala a Decl
 COLS_FUGA = {"Tvn/Tdc A"}       # contiene el objetivo; en la cola se envía vacía (la imputa el modelo)
 
@@ -58,6 +62,10 @@ MAX_COLA = int(CFG.get("max_eps_cola", 20))
 DIF_USD_TM = float(CFG.get("diferencial_super_prime_usd_tm", 100.0))
 TASA_GUIA_MG_H = float(CFG.get("tasa_deterioro_mg_h", 0.68))  # solo si el modelo no usa Esp
 COL_TON = "Decl" if "Decl" in COLUMNAS else ("TM" if "TM" in COLUMNAS else "Decl")
+LINEAS_DEF = max(1, min(MAX_LINEAS, int(CFG.get("lineas_por_defecto", MAX_LINEAS))))
+PLANTA_DEF = CFG.get("planta_por_defecto", "Chimbote")
+ESPERA_MAX = CFG.get("espera_maxima_h")  # None = sin tope de espera por embarcación
+LIMITE_OPT_S = float(CFG.get("limite_optimizacion_s", 2.0))
 
 
 def leer_residuos() -> tuple[float, float, str]:
@@ -304,7 +312,8 @@ def predecir(*valores):
 # --------------------------------------------------------------------------------------
 # 5. Cola de descarga: FIFO vs. orden priorizado con el modelo
 # --------------------------------------------------------------------------------------
-_NO_EN_COLA = {COL_ESPERA, COL_ES_FRIO} | COLS_FUGA | ({COL_TM} if COL_TON != COL_TM else set())
+_NO_EN_COLA = ({COL_ESPERA, COL_ES_FRIO, COL_PLANTA} | COLS_FUGA
+               | ({COL_TM} if COL_TON != COL_TM else set()))
 COLS_COLA = ["EP"] + [c for c in COLUMNAS if c not in _NO_EN_COLA]
 for _extra in (COL_HORA, COL_TON):
     if _extra not in COLS_COLA:
@@ -314,19 +323,22 @@ VALORES_BASE = {c: POR_COLUMNA[c].get("valor") for c in COLUMNAS}
 VALORES_BASE.setdefault(COL_HORA, 8.0)
 VALORES_BASE.setdefault(COL_TON, 200.0)
 
-# Ejemplo ilustrativo; las categorías se usan solo si existen en config_app.json.
-EJEMPLOS = [
-    {"EP": "EP_ALFA", COL_HORA: 8.0, "TVN Arrib": 24.5, "TDC A": 14.5, COL_TON: 260.0, "PLANTA": "Chimbote",
-     "Flota": "TERCERO", COL_FRIO: "SIN_DATO"},
-    {"EP": "EP_BETA", COL_HORA: 8.5, "TVN Arrib": 18.0, "TDC A": 9.5, COL_TON: 310.0, "PLANTA": "Chimbote",
-     "Flota": "PROPIO C/FRIO", COL_FRIO: "RC"},
-    {"EP": "EP_GAMMA", COL_HORA: 9.0, "TVN Arrib": 27.0, "TDC A": 16.0, COL_TON: 190.0, "PLANTA": "Chimbote",
-     "Flota": "TERCERO", COL_FRIO: "SIN_DATO"},
-    {"EP": "EP_DELTA", COL_HORA: 9.5, "TVN Arrib": 21.0, "TDC A": 12.0, COL_TON: 240.0, "PLANTA": "Chimbote",
-     "Flota": "PROPIO S/FRIO", COL_FRIO: "SE"},
-    {"EP": "EP_EPSILON", COL_HORA: 10.0, "TVN Arrib": 25.8, "TDC A": 15.2, COL_TON: 210.0, "PLANTA": "Chimbote",
-     "Flota": "TERCERO", COL_FRIO: "SIN_DATO"},
+# Ejemplo ilustrativo de una cola de Chimbote (3 líneas): mezcla de embarcaciones con y sin frío.
+# TDC ponderado ≈ TDC A + 2,5 h (mediana de la data); el resto de variables toma la mediana del train.
+_EJ = [  # EP, hora de arribo, TVN al arribo, TDC A, toneladas, flota, frío
+    ("EP_01", 6.0, 22.0, 10.0, 300.0, "TERCERO", "SIN_DATO"),
+    ("EP_02", 6.3, 18.5, 8.0, 350.0, "PROPIO C/FRIO", "RC"),
+    ("EP_03", 6.7, 26.5, 15.0, 180.0, "TERCERO", "SIN_DATO"),
+    ("EP_04", 7.0, 20.0, 9.0, 280.0, "PROPIO C/FRIO", "RC"),
+    ("EP_05", 7.2, 24.0, 13.0, 220.0, "PROPIO S/FRIO", "SE"),
+    ("EP_06", 7.5, 27.5, 17.0, 150.0, "TERCERO", "SIN_DATO"),
+    ("EP_07", 7.8, 19.0, 7.5, 320.0, "PROPIO C/FRIO", "RC"),
+    ("EP_08", 8.0, 25.0, 14.0, 200.0, "TERCERO", "SIN_DATO"),
+    ("EP_09", 8.3, 21.5, 11.0, 260.0, "PROPIO S/FRIO", "SF"),
+    ("EP_10", 8.6, 26.0, 16.0, 170.0, "TERCERO", "SIN_DATO"),
 ]
+EJEMPLOS = [{"EP": ep, COL_HORA: hora, "TVN Arrib": tvn, "TDC A": tdc, "TDC pond Calas": tdc + 2.5,
+             COL_TON: ton, "Flota": flota, COL_FRIO: frio} for ep, hora, tvn, tdc, ton, flota, frio in _EJ]
 
 
 def fila_por_defecto(**cambios) -> dict:
@@ -382,8 +394,10 @@ def validar_cola(df: pd.DataFrame) -> list[str]:
     return errores
 
 
-def fila_para_modelo(df: pd.DataFrame, i: int, espera: float) -> dict:
+def fila_para_modelo(df: pd.DataFrame, i: int, espera: float, planta) -> dict:
     fila = {c: df.at[i, c] for c in COLS_COLA if c != "EP"}
+    if COL_PLANTA in COLUMNAS:
+        fila[COL_PLANTA] = planta  # una cola = una planta
     hora = a_float(df.at[i, COL_HORA])
     fila[COL_HORA] = hora % 24.0  # la cola admite horas > 24 (día siguiente)
     if COL_DIA in fila and hora >= 24:
@@ -394,136 +408,133 @@ def fila_para_modelo(df: pd.DataFrame, i: int, espera: float) -> dict:
     return fila  # las columnas con fuga (COLS_FUGA) no se envían: el modelo las imputa
 
 
-def predecir_con_espera(df: pd.DataFrame, indices: list[int], esperas: list[float]):
-    """Devuelve las estimaciones y el DataFrame exacto que entró al modelo (para el registro)."""
-    filas = [fila_para_modelo(df, i, e) for i, e in zip(indices, esperas)]
+def entrada_modelo(df: pd.DataFrame, esperas, planta) -> pd.DataFrame:
+    """Una fila por embarcación (en el orden de df) con la espera indicada, lista para el modelo."""
     try:
-        entrada = armar_df(filas)
+        return armar_df([fila_para_modelo(df, i, e, planta) for i, e in enumerate(esperas)])
     except ValueError as e:
         raise gr.Error(f"Revise la cola: {e}")
+
+
+def predecir_con_espera(df: pd.DataFrame, esperas, planta):
+    """TVN estimado de cada embarcación con su espera, y el DataFrame exacto que entró al modelo."""
+    entrada = entrada_modelo(df, esperas, planta)
     preds = predecir_df(entrada)
     if COL_ESPERA not in COLS_FIRMA:  # modelo sin Esp: regla de la guía (TVN + 0,68 mg/h × espera)
         preds = preds + TASA_GUIA_MG_H * np.asarray(esperas, dtype=float)
     return preds, entrada
 
 
-def simular(df, orden, llegada, duracion, n_lineas) -> list[dict]:
-    """Asigna cada embarcación, en el orden dado, a la primera línea libre y estima su TVN."""
-    libres = [0.0] * n_lineas
+def curvas_de_cola(df: pd.DataFrame, planta, malla: np.ndarray) -> np.ndarray:
+    """Curva TVN(espera) de cada embarcación en la malla del optimizador (una sola llamada al modelo)."""
+    base = entrada_modelo(df, [0.0] * len(df), planta)
+    if COL_ESPERA not in COLS_FIRMA:
+        return predecir_df(base)[:, None] + TASA_GUIA_MG_H * malla[None, :]
+    return opt.construir_curvas(predecir_df, base, COL_ESPERA, malla)
+
+
+def evaluar_orden(df, orden, llegada, duracion, toneladas, n_lineas, planta) -> dict:
+    """Simula un orden y estima con el modelo el TVN de cada embarcación con su espera acumulada."""
+    inicio, fin, linea = opt.simular(orden, llegada, duracion, n_lineas)
+    espera = inicio - llegada
+    preds, entrada = predecir_con_espera(df, espera, planta)
+    registros = entrada.to_dict("records")
     pasos = []
     for posicion, i in enumerate(orden, start=1):
-        linea = int(np.argmin(libres))
-        inicio = max(llegada[i], libres[linea])
-        fin = inicio + duracion[i]
-        libres[linea] = fin
-        pasos.append({"orden": posicion, "i": i, "linea": linea + 1, "inicio": inicio, "fin": fin,
-                      "espera": inicio - llegada[i]})
-    preds, entrada = predecir_con_espera(df, [p["i"] for p in pasos], [p["espera"] for p in pasos])
-    for p, est, reg in zip(pasos, preds, entrada.to_dict("records")):
-        p["entrada"] = reg
-        p["estimado"] = float(est)
-        p["inferior"], p["superior"] = intervalo(p["estimado"])
-        p["decision"], _ = decidir(p["estimado"], p["superior"])
-    return pasos
+        est = float(preds[i])
+        inf, sup = intervalo(est)
+        pasos.append({"orden": posicion, "i": i, "linea": int(linea[i]) + 1, "inicio": float(inicio[i]),
+                      "fin": float(fin[i]), "espera": float(espera[i]), "estimado": est, "inferior": inf,
+                      "superior": sup, "decision": decidir(est, sup)[0], "entrada": registros[i]})
+    return {"pasos": pasos, "objetivo": opt.objetivo(preds, toneladas, espera, UMBRAL, ESPERA_MAX),
+            "indicadores": indicadores(preds, toneladas, espera, fin)}
 
 
-def orden_con_modelo(df, llegada, duracion, toneladas, n_lineas) -> list[int]:
-    """
-    Cada vez que se libera una línea, el modelo estima el TVN de cada embarcación que ya arribó
-    si se descarga ahora y si espera un turno más. Prioridad:
-      1) las 'salvables' (≤ umbral ahora, > umbral si esperan), la de mayor TVN primero;
-      2) el resto, la que más TVN·TM perdería por esperar.
-    """
-    pendientes = set(range(len(df)))
-    libres = [0.0] * n_lineas
-    orden = []
-    while pendientes:
-        linea = int(np.argmin(libres))
-        t = libres[linea]
-        llegadas = sorted(i for i in pendientes if llegada[i] <= t)
-        if not llegadas:
-            t = min(llegada[i] for i in pendientes)
-            llegadas = sorted(i for i in pendientes if llegada[i] <= t)
-        turno = float(np.mean([duracion[i] for i in pendientes]))
-        ahora_esp = [t - llegada[i] for i in llegadas]
-        preds, _ = predecir_con_espera(df, llegadas + llegadas, ahora_esp + [e + turno for e in ahora_esp])
-        k = len(llegadas)
-        ahora, luego = preds[:k], preds[k:]
-
-        def clave(j):
-            salvable = ahora[j] <= UMBRAL < luego[j]
-            riesgo = luego[j] if salvable else (luego[j] - ahora[j]) * toneladas[llegadas[j]]
-            return (0 if salvable else 1, -riesgo, llegada[llegadas[j]])
-
-        elegido = llegadas[min(range(k), key=clave)]
-        orden.append(elegido)
-        pendientes.remove(elegido)
-        libres[linea] = t + duracion[elegido]
-    return orden
+def indicadores(preds, toneladas, espera, fin) -> dict:
+    sobre = np.asarray(preds) > UMBRAL
+    return {"tvn_pond": float((preds * toneladas).sum() / toneladas.sum()), "n_sobre": int(sobre.sum()),
+            "tm_sobre": float(toneladas[sobre].sum()), "espera_media": float(np.mean(espera)),
+            "espera_max": float(np.max(espera)), "fin_total": float(np.max(fin))}
 
 
-def indicadores(pasos, toneladas) -> dict:
-    est = np.array([p["estimado"] for p in pasos])
-    ton = np.array([toneladas[p["i"]] for p in pasos])
-    sobre = est > UMBRAL
-    return {"tvn_pond": float((est * ton).sum() / ton.sum()), "n_sobre": int(sobre.sum()),
-            "tm_sobre": float(ton[sobre].sum())}
-
-
-def resumen_html(fifo: dict, modelo: dict, n_eps: int, n_lineas: int) -> str:
-    tm_salvadas = fifo["tm_sobre"] - modelo["tm_sobre"]
+def resumen_html(fifo: dict, reco: dict, metodo: str, n_eps: int, n_lineas: int, planta) -> str:
+    tm_salvadas = fifo["tm_sobre"] - reco["tm_sobre"]
     usd = tm_salvadas * DIF_USD_TM
-    mejor = modelo["n_sobre"] <= fifo["n_sobre"] and modelo["tvn_pond"] <= fifo["tvn_pond"]
-    color, fondo = COLORES["NORMAL" if mejor else "ATENCIÓN"]
+    color, fondo = COLORES["NORMAL"]
 
     def tarjeta(titulo, d, estilo):
         return (f'<div style="padding:12px;border-radius:8px;{estilo}">'
-                f'<div style="font-size:.8rem;color:#475569;">{titulo}</div>'
+                f'<div style="font-size:.8rem;color:#475569;">{html.escape(titulo)}</div>'
                 f'<div style="font-size:1.3rem;font-weight:700;color:#0f172a;">{d["tvn_pond"]:.2f} mg N/100 g</div>'
-                f'<div style="font-size:.82rem;">EPs &gt; {UMBRAL:.0f}: <b>{d["n_sobre"]}</b> · '
-                f'TM &gt; {UMBRAL:.0f}: <b>{d["tm_sobre"]:.0f}</b></div></div>')
+                f'<div style="font-size:.82rem;color:#0f172a;">EPs &gt; {UMBRAL:.0f}: <b>{d["n_sobre"]}</b> · '
+                f'TM &gt; {UMBRAL:.0f}: <b>{d["tm_sobre"]:.0f}</b><br>Espera media {d["espera_media"]:.1f} h · '
+                f'máxima {d["espera_max"]:.1f} h<br>Fin de toda la descarga: {d["fin_total"]:.1f} h</div></div>')
 
+    if metodo == "FIFO":
+        nota = "Ningún orden alternativo mejora a FIFO con este modelo: se recomienda el orden de llegada."
+    else:
+        nota = f"Orden obtenido por: <b>{html.escape(metodo)}</b>."
+    tope = f" · espera máxima {float(ESPERA_MAX):.0f} h" if ESPERA_MAX is not None else ""
     return (
-        f'<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;">'
-        f'<div style="font-weight:700;margin-bottom:10px;">{n_eps} EPs · {n_lineas} línea(s) a '
-        f'{VEL_TPH:.0f} TM/h · TVN promedio ponderado por TM</div>'
+        f'<div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;background:#fff;color:#0f172a;">'
+        f'<div style="font-weight:700;margin-bottom:10px;">{html.escape(str(planta))} · {n_eps} EPs · '
+        f'{n_lineas} línea(s) a {VEL_TPH:.0f} TM/h{tope} · TVN promedio ponderado por TM</div>'
         f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">'
         f'{tarjeta("Orden de llegada (FIFO)", fifo, "background:#f8fafc;border-left:4px solid #94a3b8;")}'
-        f'{tarjeta("Orden priorizado con el modelo", modelo, f"background:{fondo};border-left:4px solid {color};")}'
-        f'</div><div style="margin-top:10px;font-size:.85rem;color:#334155;">TM que conservan Super Prime '
+        f'{tarjeta("Orden recomendado (optimizado con el modelo)", reco, f"background:{fondo};border-left:4px solid {color};")}'
+        f'</div><div style="margin-top:10px;font-size:.85rem;color:#334155;">{nota} TM que conservan Super Prime '
         f'frente a FIFO: <b>{tm_salvadas:+.0f}</b> ≈ <b>US$ {usd:+,.0f}</b> (a US$ {DIF_USD_TM:.0f}/TM). '
         f'La decisión final la toma el jefe de turno.</div></div>'
     )
 
 
-def calcular_cola(tabla, n_lineas):
+def calcular_cola(tabla, n_lineas, planta, hora_decision=None):
     df = normalizar_tabla(tabla)
     if df.empty:
         raise gr.Error("La cola está vacía.")
     if len(df) > MAX_COLA:
         raise gr.Error(f"La cola tiene {len(df)} filas; el máximo es {MAX_COLA}.")
     errores = validar_cola(df)
+    if COL_PLANTA in COLUMNAS and opciones(COL_PLANTA) and planta not in opciones(COL_PLANTA):
+        errores.insert(0, f"Planta '{planta}' no es una categoría del entrenamiento.")
     if errores:
         raise gr.Error("Corrija la tabla antes de calcular: " + " | ".join(errores[:8]))
     n_lineas = max(1, min(MAX_LINEAS, int(n_lineas)))
-    llegada = np.array([a_float(v) for v in df[COL_HORA]])
+    arribo = np.array([a_float(v) for v in df[COL_HORA]])
     toneladas = np.array([a_float(v) for v in df[COL_TON]])
     duracion = toneladas / VEL_TPH
+    # Hora de decisión: las líneas quedan libres desde ese momento. Quien arribó antes ya acumula espera
+    # (llegada negativa); vacío = el primer arribo de la cola.
+    try:
+        ahora = a_float(hora_decision)
+    except ValueError:
+        raise gr.Error("La hora de decisión debe ser un número de horas (misma escala que el arribo).")
+    if np.isnan(ahora):
+        ahora = float(arribo.min())
+    llegada = arribo - ahora
 
-    fifo = simular(df, list(np.argsort(llegada, kind="stable")), llegada, duracion, n_lineas)
-    priorizado = simular(df, orden_con_modelo(df, llegada, duracion, toneladas, n_lineas),
-                         llegada, duracion, n_lineas)
+    malla = opt.malla_para(llegada, duracion)
+    curvas = curvas_de_cola(df, planta, malla)
+    candidatos = opt.optimizar(llegada, duracion, toneladas, curvas, n_lineas, UMBRAL, malla=malla,
+                               espera_maxima=ESPERA_MAX, limite_s=LIMITE_OPT_S)
+    # Se evalúa cada candidato con el modelo (no con las curvas) y gana el mejor; en empate, FIFO.
+    evaluados = {nombre: evaluar_orden(df, orden, llegada, duracion, toneladas, n_lineas, planta)
+                 for nombre, orden in candidatos.items()}
+    metodo = opt.mejor_candidato({nombre: ev["objetivo"] for nombre, ev in evaluados.items()})
+    reco = evaluados[metodo]
 
     registrar([registro_de(p["entrada"], f"cola_{n_lineas}_lineas", str(df.at[p["i"], "EP"]).strip(),
-                           p["estimado"], p["inferior"], p["superior"], p["decision"]) for p in priorizado])
+                           p["estimado"], p["inferior"], p["superior"], p["decision"]) for p in reco["pasos"]])
 
     salida = pd.DataFrame([{
         "Orden": p["orden"], "EP": str(df.at[p["i"], "EP"]).strip(), "Línea": p["linea"],
-        "Arribo_h": round(llegada[p["i"]], 2), "Inicio_h": round(p["inicio"], 2), "Fin_h": round(p["fin"], 2),
-        "Espera_h": round(p["espera"], 2), "TVN_estimado": round(p["estimado"], 1),
+        "TM": round(toneladas[p["i"]], 1), "Arribo_h": round(arribo[p["i"]], 2),
+        "Inicio_h": round(p["inicio"] + ahora, 2), "Fin_h": round(p["fin"] + ahora, 2), "Espera_h": round(p["espera"], 2), "TVN_estimado": round(p["estimado"], 1),
         "IC80": f'{p["inferior"]:.1f} – {p["superior"]:.1f}', "Decisión": p["decision"],
-    } for p in priorizado])
-    resumen = resumen_html(indicadores(fifo, toneladas), indicadores(priorizado, toneladas), len(df), n_lineas)
+    } for p in reco["pasos"]])
+    for ind in (evaluados["FIFO"]["indicadores"], reco["indicadores"]):
+        ind["fin_total"] += ahora  # hora absoluta en que termina toda la descarga
+    resumen = resumen_html(evaluados["FIFO"]["indicadores"], reco["indicadores"], metodo, len(df), n_lineas, planta)
     return salida, resumen, RUTA_LOG
 
 
@@ -621,11 +632,20 @@ with gr.Blocks(title=TITULO) as demo:
 
     with gr.Tab("2. Cola de descarga"):
         gr.Markdown("Hora de arribo en horas desde las 00:00 del día de inicio (valores > 24 = día siguiente). "
-                    f"La duración de cada descarga es {COL_TON} ÷ {VEL_TPH:.0f} TM/h. El TVN de cada embarcación "
-                    "lo estima el modelo con la espera que resulta de cada orden.")
+                    f"La duración de cada descarga es {COL_TON} ÷ {VEL_TPH:.0f} TM/h (velocidad objetivo). "
+                    "El TVN de cada embarcación lo estima el modelo con su espera **acumulada** desde el arribo "
+                    "hasta el inicio de su descarga; el optimizador prueba órdenes y recomienda el que deja menos "
+                    "TM sobre el umbral y, después, el menor TVN promedio. Nunca recomienda algo peor que FIFO" + (f" (con tope de {float(ESPERA_MAX):.0f} h de espera, el tope manda primero)." if ESPERA_MAX is not None else ".") )
         with gr.Row():
-            lineas = gr.Slider(minimum=1, maximum=MAX_LINEAS, step=1, value=min(2, MAX_LINEAS),
+            _plantas = opciones(COL_PLANTA)
+            planta = gr.Dropdown(choices=_plantas or [PLANTA_DEF],
+                                 value=PLANTA_DEF if (not _plantas or PLANTA_DEF in _plantas) else _plantas[0],
+                                 label="Planta de la cola")
+            lineas = gr.Slider(minimum=1, maximum=MAX_LINEAS, step=1, value=LINEAS_DEF,
                                label="Líneas de descarga en paralelo")
+            hora_decision = gr.Number(value=None, label="Hora de decisión (h, misma escala que el arribo)",
+                                      info="Las líneas quedan libres desde esta hora; quien arribó antes ya "
+                                           "acumula espera. Vacío = hora del primer arribo.")
             archivo = gr.File(label=f"Importar cola (.csv o .xlsx, columnas: {', '.join(COLS_COLA)})",
                               file_types=[".csv", ".xlsx"])
         with gr.Row():
@@ -648,8 +668,12 @@ with gr.Blocks(title=TITULO) as demo:
             "NORMAL en otro caso.\n"
             f"- **Intervalo 80 %:** {ORIGEN_IC}.\n"
             "- **Frío:** solo el código `RC` cuenta como con frío.\n"
-            f"- **Prioridad de cola:** primero las embarcaciones que pasarían el umbral si esperan un turno más; "
-            "luego las que más TVN × TM perderían por esperar.\n"
+            f"- **Orden de cola (optimizador.py):** se calcula la curva TVN(espera) de cada embarcación con el "
+            "modelo, se simulan las líneas a la velocidad configurada y se comparan FIFO, un orden voraz y una "
+            "búsqueda local desde cada uno. Gana el que deja menos TM sobre el umbral y luego el menor TVN "
+            "promedio ponderado; en empate se mantiene FIFO"
+            + (f". Con tope de espera ({float(ESPERA_MAX):.0f} h), primero se respeta el tope.\n"
+               if ESPERA_MAX is not None else ".\n") +
             "- El modelo apoya la decisión; **la decisión final la toma el jefe de turno**.\n"
             f"- Cada consulta se registra en `{RUTA_LOG}` con todas sus variables (monitoreo de drift y de error real)."
         )
@@ -658,7 +682,7 @@ with gr.Blocks(title=TITULO) as demo:
     # Eventos principales (al final para que btn_log ya exista y se actualice tras cada registro).
     btn_estimar.click(fn=predecir, inputs=[entradas[c] for c in COLUMNAS],
                       outputs=[salida_tvn, salida_ic, salida_dec, salida_html, btn_log], api_name="predecir")
-    btn_cola.click(calcular_cola, inputs=[tabla_cola, lineas], outputs=[tabla_resultado, resumen_cola, btn_log])
+    btn_cola.click(calcular_cola, inputs=[tabla_cola, lineas, planta, hora_decision], outputs=[tabla_resultado, resumen_cola, btn_log])
 
 if __name__ == "__main__":
     demo.launch(server_name="0.0.0.0", server_port=7860)
